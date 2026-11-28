@@ -72,7 +72,8 @@ export default function Products({ branchId }) {
   }
 
   async function handleHide(product) {
-    const sure = window.confirm('Hide ' + product.name + ' from the shop?');
+    // Changed the confirmation text from "Hide" to "Remove"
+    const sure = window.confirm('Remove ' + product.name + ' from the shop?');
     if (!sure) return;
 
     try {
@@ -258,7 +259,8 @@ export default function Products({ branchId }) {
                     className="small danger"
                     onClick={() => handleHide(product)}
                   >
-                    Hide
+                    {/* Changed button text from Hide to Remove */}
+                    Remove
                   </button>
                 </td>
               </tr>
