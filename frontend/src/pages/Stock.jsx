@@ -85,6 +85,8 @@ export default function Stock({ branchId }) {
   }
 
   const isAdding = reason === 'restock';
+  const isCorrection = reason === 'correction';
+  
   const chosenProduct = products.find((p) => String(p.id) === String(productId));
 
   async function save() {
@@ -94,13 +96,41 @@ export default function Stock({ branchId }) {
 
     try {
       let stockNow;
-      if (isAdding) {
+      
+      // 🎓 DEFENSE NOTE: Special logic for "Counting correction".
+      // Instead of deducting the exact number typed, we calculate the difference 
+      // between the physical count typed by the user, and the system's current count.
+      if (isCorrection) {
+        const currentStock = chosenProduct.stock_quantity;
+        const actualCount = Number(amount);
+        const difference = actualCount - currentStock;
+
+        if (difference === 0) {
+          setMessage('The count is already correct. No changes made.');
+          setBusy(false);
+          return;
+        }
+
+        if (difference > 0) {
+          // We have more items than we thought, so add a batch
+          stockNow = await addBatch(Number(productId), branchId, difference, {
+            reason: 'correction',
+            note: 'Counting correction (Added)'
+          });
+        } else {
+          // We have fewer items than we thought, so take stock out
+          stockNow = await takeStock(Number(productId), branchId, Math.abs(difference), 'correction', 'Counting correction (Removed)');
+        }
+        
+      } else if (isAdding) {
+        // Normal delivery
         stockNow = await addBatch(Number(productId), branchId, Number(amount), {
           cost: cost,
           expiry: expiry,
           reason: 'restock',
         });
       } else {
+        // Damaged/Expired
         stockNow = await takeStock(Number(productId), branchId, Number(amount), reason);
       }
 
@@ -117,7 +147,7 @@ export default function Stock({ branchId }) {
     setBusy(false);
   }
 
-  const canSave = productId !== '' && Number(amount) > 0 && !busy;
+  const canSave = productId !== '' && amount !== '' && Number(amount) >= 0 && !busy;
 
   // ---------- summary numbers ----------
   const outOfStock = products.filter((p) => p.stock_quantity === 0);
@@ -165,7 +195,7 @@ export default function Stock({ branchId }) {
               <option value="">Choose a product</option>
               {products.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name}
+                  {p.name} ({p.stock_quantity} in stock)
                 </option>
               ))}
             </select>
@@ -181,10 +211,11 @@ export default function Stock({ branchId }) {
           </label>
 
           <label>
-            <span>How many?</span>
+            {/* 🎓 DEFENSE NOTE: The label changes based on the reason selected. */}
+            <span>{isCorrection ? 'Actual count on shelf' : 'How many?'}</span>
             <input
               type="number"
-              min="1"
+              min="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
             />
@@ -210,7 +241,7 @@ export default function Stock({ branchId }) {
           )}
 
           <button className="primary big" onClick={save} disabled={!canSave}>
-            {busy ? 'Saving...' : isAdding ? 'Add a batch' : 'Take out of stock'}
+            {busy ? 'Saving...' : isAdding ? 'Add a batch' : isCorrection ? 'Update count' : 'Take out of stock'}
           </button>
 
           {/* Show current batches below the form */}
