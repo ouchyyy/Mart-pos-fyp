@@ -97,9 +97,6 @@ export default function Stock({ branchId }) {
     try {
       let stockNow;
       
-      // 🎓 DEFENSE NOTE: Special logic for "Counting correction".
-      // Instead of deducting the exact number typed, we calculate the difference 
-      // between the physical count typed by the user, and the system's current count.
       if (isCorrection) {
         const currentStock = chosenProduct.stock_quantity;
         const actualCount = Number(amount);
@@ -112,25 +109,21 @@ export default function Stock({ branchId }) {
         }
 
         if (difference > 0) {
-          // We have more items than we thought, so add a batch
           stockNow = await addBatch(Number(productId), branchId, difference, {
             reason: 'correction',
             note: 'Counting correction (Added)'
           });
         } else {
-          // We have fewer items than we thought, so take stock out
           stockNow = await takeStock(Number(productId), branchId, Math.abs(difference), 'correction', 'Counting correction (Removed)');
         }
         
       } else if (isAdding) {
-        // Normal delivery
         stockNow = await addBatch(Number(productId), branchId, Number(amount), {
           cost: cost,
           expiry: expiry,
           reason: 'restock',
         });
       } else {
-        // Damaged/Expired
         stockNow = await takeStock(Number(productId), branchId, Number(amount), reason);
       }
 
@@ -163,7 +156,12 @@ export default function Stock({ branchId }) {
     return 'ok';
   }
 
+  // 🎓 DEFENSE NOTE: We added a special check for expired items.
+  // If the filter is 'expired', we check if the expiry date is in the past.
   const shownProducts = products.filter((product) => {
+    if (levelFilter === 'expired') {
+      return daysUntil(product.expiry_date) < 0;
+    }
     if (levelFilter && stockLevelOf(product) !== levelFilter) return false;
     if (search === '') return true;
     return product.name.toLowerCase().includes(search.toLowerCase());
@@ -211,7 +209,6 @@ export default function Stock({ branchId }) {
           </label>
 
           <label>
-            {/* 🎓 DEFENSE NOTE: The label changes based on the reason selected. */}
             <span>{isCorrection ? 'Actual count on shelf' : 'How many?'}</span>
             <input
               type="number"
@@ -308,6 +305,8 @@ export default function Stock({ branchId }) {
               <button className={'chip' + (levelFilter === 'ok' ? ' on' : '')} onClick={() => setLevelFilter('ok')}>In stock</button>
               <button className={'chip' + (levelFilter === 'low' ? ' on' : '')} onClick={() => setLevelFilter('low')}>Low</button>
               <button className={'chip' + (levelFilter === 'out' ? ' on' : '')} onClick={() => setLevelFilter('out')}>Out</button>
+              {/* 🎓 DEFENSE NOTE: New "Expired" filter button */}
+              <button className={'chip' + (levelFilter === 'expired' ? ' on' : '')} onClick={() => setLevelFilter('expired')}>Expired</button>
             </div>
           </div>
 
@@ -326,6 +325,8 @@ export default function Stock({ branchId }) {
               <tbody>
                 {shownProducts.map((product) => {
                   const level = stockLevelOf(product);
+                  const days = daysUntil(product.expiry_date);
+
                   return (
                     <tr key={product.id}>
                       <td>{product.name}</td>
@@ -334,9 +335,14 @@ export default function Stock({ branchId }) {
                         {product.expiry_date ? (
                           <>
                             <span className="grey">{shortDate(product.expiry_date)}</span>
-                            {product.clearance_percent > 0 && (
-                              <span className="tag clearance">{product.clearance_percent}% off</span>
-                            )}
+                            
+                            {/* 🎓 DEFENSE NOTE: Show a red "expired" tag if the date is in the past */}
+                            {days < 0 ? (
+                              <span className="tag out" style={{ marginLeft: 6 }}>expired</span>
+                            ) : product.clearance_percent > 0 ? (
+                              <span className="tag clearance" style={{ marginLeft: 6 }}>{product.clearance_percent}% off</span>
+                            ) : null}
+
                           </>
                         ) : (
                           <span className="grey">-</span>
